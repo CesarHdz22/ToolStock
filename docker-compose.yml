@@ -1,0 +1,53 @@
+services:
+  # --- BASES DE DATOS ---
+  db-catalogo:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: db_catalogo
+
+  db-movimientos:
+    image: mysql:8
+    environment:
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_DATABASE: db_movimientos
+
+  db-watchdog:
+    image: redis:alpine
+
+  # --- MICROSERVICIOS ---
+  ms-catalogo:
+    build: ./ms-catalogo
+    ports:
+      - "8001:8000"
+    environment:
+      DATABASE_URL: "postgresql://user:password@db-catalogo/db_catalogo"
+    depends_on:
+      - db-catalogo
+
+  ms-movimientos:
+    build: ./ms-movimientos
+    ports:
+      - "8002:8000"
+    environment:
+      DATABASE_URL: "mysql://root:password@db-movimientos/db_movimientos"
+    depends_on:
+      - db-movimientos
+
+  ms-watchdog:
+    build: ./ms-watchdog
+    ports:
+      - "8003:8000"
+    environment:
+      REDIS_URL: "redis://db-watchdog:6379"
+    depends_on:
+      - db-watchdog
+
+  # --- FRONTEND ---
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html

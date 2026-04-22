@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>ToolStock - Panel Industrial</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+    <div class="container mt-5">
+        <h1 class="mb-4">ToolStock: Gestión de Inventario</h1>
+
+        <div id="contenedor-alertas" class="mb-4">
+    </div>
+
+    <script>
+        async function revisarAlertas() {
+            const contenedor = document.getElementById('contenedor-alertas');
+            try {
+                // Consultamos al microservicio Watchdog (Puerto 8003)
+                const response = await fetch('http://localhost:8003/alertas');
+                const alertas = await response.json();
+                
+                contenedor.innerHTML = '';
+                alertas.forEach(alerta => {
+                    contenedor.innerHTML += `
+                        <div class="alert alert-danger d-flex justify-content-between align-items-center">
+                            <span><strong>⚠️ ALERTA:</strong> La herramienta ${alerta.nombre} está bajo el mínimo (${alerta.cantidad} unidades).</span>
+                            <span class="badge bg-dark">ID: ${alerta.herramienta_id}</span>
+                        </div>
+                    `;
+                });
+            } catch (error) {
+                console.log("Servicio de alertas no disponible");
+            }
+        }
+        
+        // Ejecutar revisión cada 30 segundos
+        setInterval(revisarAlertas, 30000);
+    </script>
+        
+        <div class="card shadow-sm mb-4">
+            <div class="card-body">
+                <h5 class="card-title">Inventario Actual (Catálogo)</h5>
+                <button class="btn btn-primary mb-3" onclick="cargarHerramientas()">Actualizar Lista</button>
+                <table class="table table-hover">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>Nombre</th>
+                            <th>Categoría</th>
+                            <th>Serie</th>
+                            <th>Descripción</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabla-herramientas">
+                        </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        async function cargarHerramientas() {
+            try {
+                // Llamamos al microservicio de Catálogo (Puerto 8001)
+                const response = await fetch('http://localhost:8001/herramientas');
+                const datos = await response.json();
+                
+                const tabla = document.getElementById('tabla-herramientas');
+                tabla.innerHTML = '';
+                
+                datos.forEach(h => {
+                    tabla.innerHTML += `
+                        <tr>
+                            <td>${h.nombre}</td>
+                            <td>${h.categoria}</td>
+                            <td>${h.serie}</td>
+                            <td>${h.descripcion}</td>
+                        </tr>
+                    `;
+                });
+            } catch (error) {
+                alert("Error conectando con el microservicio de Catálogo");
+            }
+        }
+        // Cargar al iniciar
+        window.onload = cargarHerramientas;
+    </script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.env
+
+# Docker Data (Las bases de datos locales)
+postgres_data/
+mysql_data/
+redis_data/
+
+# IDEs
+.vscode/
+.idea/
