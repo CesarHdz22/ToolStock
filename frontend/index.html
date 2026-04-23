@@ -2,88 +2,197 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <title>ToolStock - Panel Industrial</title>
+    <title>UPV - ToolStock Industrial</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root { --upv-blue: #004a99; --upv-gold: #ffcc00; }
+        body { background-color: #f0f2f5; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .navbar-upv { background-color: var(--upv-blue); color: white; box-shadow: 0 2px 10px rgba(0,0,0,0.2); }
+        .card-custom { border: none; border-radius: 15px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); transition: 0.3s; }
+        .table-thead { background-color: var(--upv-blue); color: white; }
+        .badge-stock { padding: 8px 12px; border-radius: 8px; font-weight: 600; }
+    </style>
 </head>
-<body class="bg-light">
-    <div class="container mt-5">
-        <h1 class="mb-4">ToolStock: Gestión de Inventario</h1>
+<body>
 
-        <div id="contenedor-alertas" class="mb-4">
+<nav class="navbar navbar-upv mb-4">
+    <div class="container">
+        <span class="navbar-brand mb-0 h1">🛠️ ToolStock UPV | Gestión de Inventario IT</span>
     </div>
+</nav>
 
-    <script>
-        async function revisarAlertas() {
-            const contenedor = document.getElementById('contenedor-alertas');
-            try {
-                // Consultamos al microservicio Watchdog (Puerto 8003)
-                const response = await fetch('http://localhost:8003/alertas');
-                const alertas = await response.json();
-                
-                contenedor.innerHTML = '';
-                alertas.forEach(alerta => {
-                    contenedor.innerHTML += `
-                        <div class="alert alert-danger d-flex justify-content-between align-items-center">
-                            <span><strong>⚠️ ALERTA:</strong> La herramienta ${alerta.nombre} está bajo el mínimo (${alerta.cantidad} unidades).</span>
-                            <span class="badge bg-dark">ID: ${alerta.herramienta_id}</span>
-                        </div>
-                    `;
-                });
-            } catch (error) {
-                console.log("Servicio de alertas no disponible");
-            }
-        }
-        
-        // Ejecutar revisión cada 30 segundos
-        setInterval(revisarAlertas, 30000);
-    </script>
-        
-        <div class="card shadow-sm mb-4">
-            <div class="card-body">
-                <h5 class="card-title">Inventario Actual (Catálogo)</h5>
-                <button class="btn btn-primary mb-3" onclick="cargarHerramientas()">Actualizar Lista</button>
-                <table class="table table-hover">
-                    <thead class="table-dark">
-                        <tr>
-                            <th>Nombre</th>
-                            <th>Categoría</th>
-                            <th>Serie</th>
-                            <th>Descripción</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tabla-herramientas">
-                        </tbody>
-                </table>
+<div class="container">
+    <div id="contenedor-alertas" class="mb-4"></div>
+
+    <div class="row">
+        <div class="col-md-4">
+            <div class="card card-custom p-4 mb-4">
+                <h5 class="fw-bold text-primary mb-3" id="form-title">Registrar Herramienta</h5>
+                <hr>
+                <input type="hidden" id="edit-id">
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">Nombre del Equipo</label>
+                    <input type="text" id="nombre" class="form-control" placeholder="Ej. Multímetro Fluke">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">Categoría</label>
+                    <input type="text" id="categoria" class="form-control" placeholder="Electrónica / Redes">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">N° de Serie</label>
+                    <input type="text" id="serie" class="form-control">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">Descripción</label>
+                    <textarea id="descripcion" class="form-control" rows="2"></textarea>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold">Cantidad en Stock</label>
+                    <input type="number" id="cantidad" class="form-control" value="1">
+                </div>
+                <button class="btn btn-primary w-100 mb-2 fw-bold" id="btn-guardar" onclick="guardarHerramienta()">Guardar en Catálogo</button>
+                <button class="btn btn-outline-secondary w-100 d-none" id="btn-cancelar" onclick="limpiarFormulario()">Cancelar Edición</button>
+            </div>
+        </div>
+
+        <div class="col-md-8">
+            <div class="card card-custom p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold m-0 text-dark">Inventario Disponible</h5>
+                    <button class="btn btn-sm btn-outline-primary" onclick="cargarHerramientas()">🔄 Sincronizar</button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead class="table-thead">
+                            <tr>
+                                <th>Herramienta</th>
+                                <th>Serie</th>
+                                <th class="text-center">Stock</th>
+                                <th class="text-center">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-body">
+                            </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
+</div>
 
-    <script>
-        async function cargarHerramientas() {
-            try {
-                // Llamamos al microservicio de Catálogo (Puerto 8001)
-                const response = await fetch('http://localhost:8001/herramientas');
-                const datos = await response.json();
+<script>
+    const API_CATALOGO = "http://localhost:8001/herramientas";
+    const API_WATCHDOG = "http://localhost:8003/alertas";
+
+    // 1. CARGAR HERRAMIENTAS
+    async function cargarHerramientas() {
+        try {
+            const res = await fetch(API_CATALOGO);
+            const datos = await res.json();
+            const tabla = document.getElementById('tabla-body');
+            tabla.innerHTML = '';
+
+            datos.forEach(h => {
+                const stock = h.cantidad !== undefined ? h.cantidad : 0;
+                const statusColor = stock <= 2 ? 'bg-danger' : 'bg-success';
                 
-                const tabla = document.getElementById('tabla-herramientas');
-                tabla.innerHTML = '';
-                
-                datos.forEach(h => {
-                    tabla.innerHTML += `
-                        <tr>
-                            <td>${h.nombre}</td>
-                            <td>${h.categoria}</td>
-                            <td>${h.serie}</td>
-                            <td>${h.descripcion}</td>
-                        </tr>
-                    `;
-                });
-            } catch (error) {
-                alert("Error conectando con el microservicio de Catálogo");
-            }
+                tabla.innerHTML += `
+                    <tr>
+                        <td>
+                            <div class="fw-bold">${h.nombre}</div>
+                            <div class="text-muted small">${h.categoria}</div>
+                        </td>
+                        <td><code class="text-primary">${h.serie}</code></td>
+                        <td class="text-center">
+                            <span class="badge ${statusColor} badge-stock">${stock} UDS</span>
+                        </td>
+                        <td class="text-center">
+                            <button class="btn btn-sm btn-warning" onclick="prepararEdicion(${JSON.stringify(h).replace(/"/g, '&quot;')})">✏️</button>
+                            <button class="btn btn-sm btn-danger" onclick="eliminarHerramienta(${h.id})">🗑️</button>
+                        </td>
+                    </tr>
+                `;
+            });
+            revisarAlertas();
+        } catch (e) { console.error("Error conectando al catálogo"); }
+    }
+
+    // 2. GUARDAR (POST / PUT)
+    async function guardarHerramienta() {
+        const id = document.getElementById('edit-id').value;
+        const payload = {
+            nombre: document.getElementById('nombre').value,
+            categoria: document.getElementById('categoria').value,
+            serie: document.getElementById('serie').value,
+            descripcion: document.getElementById('descripcion').value,
+            cantidad: parseInt(document.getElementById('cantidad').value)
+        };
+
+        const config = {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        };
+
+        const url = id ? `${API_CATALOGO}/${id}` : API_CATALOGO;
+        
+        await fetch(url, config);
+        limpiarFormulario();
+        cargarHerramientas();
+    }
+
+    // 3. ELIMINAR
+    async function eliminarHerramienta(id) {
+        if(confirm("¿Seguro que deseas dar de baja este equipo?")) {
+            await fetch(`${API_CATALOGO}/${id}`, { method: 'DELETE' });
+            cargarHerramientas();
         }
-        // Cargar al iniciar
-        window.onload = cargarHerramientas;
-    </script>
+    }
+
+    // 4. PREPARAR EDICIÓN
+    function prepararEdicion(h) {
+        document.getElementById('form-title').innerText = "Editando Registro";
+        document.getElementById('edit-id').value = h.id;
+        document.getElementById('nombre').value = h.nombre;
+        document.getElementById('categoria').value = h.categoria;
+        document.getElementById('serie').value = h.serie;
+        document.getElementById('descripcion').value = h.descripcion;
+        document.getElementById('cantidad').value = h.cantidad;
+        
+        document.getElementById('btn-cancelar').classList.remove('d-none');
+        document.getElementById('btn-guardar').innerText = "Actualizar Registro";
+        document.getElementById('btn-guardar').className = "btn btn-warning w-100 mb-2 fw-bold";
+    }
+
+    function limpiarFormulario() {
+        document.getElementById('edit-id').value = "";
+        document.querySelectorAll('input, textarea').forEach(i => i.value = "");
+        document.getElementById('cantidad').value = "1";
+        document.getElementById('form-title').innerText = "Registrar Herramienta";
+        document.getElementById('btn-cancelar').classList.add('d-none');
+        document.getElementById('btn-guardar').innerText = "Guardar en Catálogo";
+        document.getElementById('btn-guardar').className = "btn btn-primary w-100 mb-2 fw-bold";
+    }
+
+    // 5. REVISAR ALERTAS (WATCHDOG)
+    async function revisarAlertas() {
+        const contenedor = document.getElementById('contenedor-alertas');
+        try {
+            const res = await fetch(API_WATCHDOG);
+            const alertas = await res.json();
+            contenedor.innerHTML = '';
+            alertas.forEach(a => {
+                contenedor.innerHTML += `
+                    <div class="alert alert-danger d-flex justify-content-between align-items-center shadow-sm">
+                        <span><strong>⚠️ STOCK BAJO:</strong> El equipo ${a.nombre} está por agotarse.</span>
+                        <span class="badge bg-dark">${a.cantidad} piezas</span>
+                    </div>
+                `;
+            });
+        } catch (e) { console.log("Watchdog offline"); }
+    }
+
+    window.onload = cargarHerramientas;
+</script>
 </body>
 </html>

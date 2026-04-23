@@ -2,11 +2,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import redis
 import os
+import httpx  # <--- Instala esto: pip install httpx
 
-app = FastAPI(title="ToolStock Watchdog - Sistema de Alertas")
+app = FastAPI(title="ToolStock Watchdog - Dinámico")
 
-# --- CONFIGURACIÓN DE CORS ---
-# Esto permite que tu Frontend (puerto 80) lea a este microservicio (puerto 8003)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -14,46 +13,49 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --- CONEXIÓN A REDIS ---
+# --- CONFIGURACIÓN ---
 REDIS_URL = os.getenv("REDIS_URL", "redis://db-watchdog:6379")
-try:
-    cache = redis.from_url(REDIS_URL, decode_responses=True)
-except Exception as e:
-    print(f"Error conectando a Redis: {e}")
+# URL interna de Docker para comunicarse con el otro microservicio
+CATALOGO_URL = "http://ms-catalogo:8000/herramientas" 
+
+cache = redis.from_url(REDIS_URL, decode_responses=True)
 
 @app.get("/")
 def inicio():
     return {"status": "Vigilante Online", "servicio": "ms-watchdog"}
 
-# --- RUTA DE ALERTAS (La que te daba 404) ---
 @app.get("/alertas")
-def listar_alertas():
+async def listar_alertas():
     """
-    Este endpoint busca herramientas con stock crítico.
-    Por ahora devolvemos datos de prueba para que veas el Frontend funcionando.
+    Busca en tiempo real herramientas con stock crítico (< 3 unidades).
     """
-    # Datos de ejemplo simulando que vienen de Redis o la DB
-    alertas_criticas = [
-        {
-            "herramienta_id": 101,
-            "nombre": "Taladro Percutor Bosch",
-            "cantidad": 2,
-            "minimo": 5
-        },
-        {
-            "herramienta_id": 105,
-            "nombre": "Esmeriladora DeWalt",
-            "cantidad": 1,
-            "minimo": 3
-        }
-    ]
-    return alertas_criticas
+    async with httpx.AsyncClient() as client:
+        try:
+            # 1. Le pedimos la lista completa al microservicio de Catálogo
+            respuesta = await client.get(CATALOGO_URL)
+            herramientas = respuesta.json()
 
-@app.get("/check-redis")
-def probar_redis():
-    try:
-        cache.set("estado", "funcionando")
-        valor = cache.get("estado")
-        return {"redis": valor}
-    except Exception as e:
-        return {"error": str(e)}
+            # 2. Filtramos: solo las que tengan menos de 3 piezas
+            alertas_reales = []
+            for h in herramientas:
+                if h["cantidad"] < 3:
+                    alertas_reales.append({
+                        "herramienta_id": h.get("id"),
+                        "nombre": h["nombre"],
+                        "cantidad": h["cantidad"],
+                        "mensaje": "¡Nivel crítico en almacén!"
+                    })
+
+            # 3. (Opcional) Guardamos el conteo en Redis para estadísticas rápidas
+            cache.set("total_alertas", len(alertas_reales))
+            
+            return alertas_reales
+
+        except Exception as e:
+            return {"error": f"No pude contactar al Catálogo: {str(e)}"}
+
+@app.get("/stats")
+def ver_estadisticas():
+    # Consultamos Redis para ver cuántas alertas hubo en el último chequeo
+    total = cache.get("total_alertas")
+    return {"alertas_actuales": total or 0}
